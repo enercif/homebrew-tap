@@ -1,0 +1,67 @@
+name: release-aerospace
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch of enercif/AeroSpace to build
+        required: true
+        default: my-fork
+
+concurrency: release-aerospace
+
+jobs:
+  release:
+    runs-on: macos-26
+    permissions:
+      contents: write
+    env:
+      VERSION: 0.0.0-fork.${{ github.run_number }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: tap
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: enercif/AeroSpace
+          ref: refs/heads/${{ inputs.branch }}
+          path: src
+          persist-credentials: false
+      - name: Install build tools
+        working-directory: src
+        run: |
+          ./.github/gh-actions-runner-xcode-select.sh
+          brew install bash fish
+          HOMEBREW_DISABLE_LOAD_FORMULA=1 brew update
+          brew install swiftly
+          swiftly init --skip-install --assume-yes --verbose && swiftly install
+      - name: Build
+        working-directory: src
+        run: ./build-release.sh --build-version "$VERSION" --codesign-identity -
+      - name: Print build logs
+        if: ${{ always() }}
+        working-directory: src
+        run: cat .release/build-cli.log .release/build-app.log
+      - name: Publish release and generate cask
+        working-directory: src
+        run: |
+          zip="AeroSpace-v$VERSION.zip"
+          gh release create "v$VERSION" ".release/$zip" \
+            --title "AeroSpace $VERSION" \
+            --notes "Unofficial build of enercif/AeroSpace@$(git rev-parse HEAD)"
+          ./script/build-brew-cask.sh \
+            --cask-name aerospace \
+            --build-version "$VERSION" \
+            --zip-uri "https://github.com/$GH_REPO/releases/download/v$VERSION/$zip"
+          mkdir -p ../tap/Casks
+          cp .release/aerospace.rb ../tap/Casks/aerospace.rb
+      - name: Push cask
+        working-directory: tap
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks
+          git commit -m "aerospace $VERSION"
+          git push
