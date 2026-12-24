@@ -19,7 +19,28 @@ jobs:
       VERSION: 0.0.0-fork.${{ github.run_number }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      CODESIGN_IDENTITY: aerospace-fork-codesign
     steps:
+      - name: Import signing certificate
+        env:
+          CODESIGN_P12: ${{ secrets.CODESIGN_P12 }}
+          CODESIGN_PASSWORD: ${{ secrets.CODESIGN_PASSWORD }}
+        run: |
+          if [ -z "$CODESIGN_P12" ] || [ -z "$CODESIGN_PASSWORD" ]; then
+            echo "::error::The CODESIGN_P12 and CODESIGN_PASSWORD secrets are not set"
+            exit 1
+          fi
+          p12="$RUNNER_TEMP/cert.p12"
+          keychain="$RUNNER_TEMP/codesign.keychain-db"
+          keychain_password="$(uuidgen)"
+          base64 -D <<< "$CODESIGN_P12" > "$p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$p12" -k "$keychain" -P "$CODESIGN_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          rm "$p12"
       - uses: actions/checkout@v7.0.1
         with:
           path: tap
@@ -39,7 +60,10 @@ jobs:
           swiftly init --skip-install --assume-yes --verbose && swiftly install
       - name: Build
         working-directory: src
-        run: ./build-release.sh --build-version "$VERSION" --codesign-identity -
+        run: ./build-release.sh --build-version "$VERSION" --codesign-identity "$CODESIGN_IDENTITY"
+      - name: Check signature
+        working-directory: src
+        run: codesign -d -r- .release/AeroSpace.app 2>&1 | grep "certificate leaf"
       - name: Print build logs
         if: ${{ always() }}
         working-directory: src
