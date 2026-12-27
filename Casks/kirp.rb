@@ -1,6 +1,6 @@
 cask "kirp" do
-  version "0.1"
-  sha256 "10b99763bd97c0de90966760dccc4a3539e54cf72baeac0cdf8eb54650f82324"
+  version "0.1.1"
+  sha256 "643ab37b34eab9716ab0f06d60d5576fdec92d2cc3ac19d954fc12b8369cb2c1"
 
   url "https://github.com/enercif/kirp/releases/download/v#{version}/kirp-#{version}.dmg"
   name "kirp"
